@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ku">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>تەحەدی بڵقەکان</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="game-container">
+    <div id="timer">60s</div>
+    <div class="center-line"></div>
+    
+    <div class="ui-layer">
+        <div id="p1-info" class="player-info">P1: 0</div>
+        <div id="p2-info" class="player-info">P2: 0</div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+</div>
+
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const timerElement = document.getElementById("timer");
+
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    let score1 = 0, score2 = 0, timeLeft = 60, gameActive = true;
+    let bubbles = [], particles = [];
+
+    class Particle {
+        constructor(x, y, color) {
+            this.x = x; this.y = y; this.color = color;
+            this.size = Math.random() * 5 + 1;
+            this.speedX = (Math.random() - 0.5) * 12;
+            this.speedY = (Math.random() - 0.5) * 12;
+            this.opacity = 1;
+        }
+        update() { this.x += this.speedX; this.y += this.speedY; this.opacity -= 0.03; }
+        draw() {
+            ctx.save();
+            ctx.globalAlpha = this.opacity;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+            ctx.fillStyle = this.color;
+            ctx.fill();
+            ctx.restore();
+        }
+    }
+
+    class Bubble {
+        constructor(isTop, type = 'normal') {
+            this.isTop = isTop;
+            this.type = type; // 'normal' یان 'bomb'
+            this.radius = type === 'bomb' ? 22 : Math.random() * 10 + 25;
+            this.x = Math.random() * (canvas.width - this.radius * 2) + this.radius;
+            this.y = isTop ? -50 : canvas.height + 50;
+            this.speed = isTop ? (Math.random() * 2 + 3) : -(Math.random() * 2 + 3);
+            
+            if (type === 'bomb') {
+                this.color = "#000000"; // بڵقی ڕەش
+                this.stroke = "#ff0000";
+            } else {
+                this.color = isTop ? "#ff4757" : "#2ed573";
+                this.stroke = "white";
+            }
+        }
+        update() { this.y += this.speed; }
+        draw() {
+            ctx.save();
+            ctx.beginPath();
+            ctx.shadowBlur = this.type === 'bomb' ? 20 : 10;
+            ctx.shadowColor = this.color;
+            ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+            ctx.fillStyle = this.color;
+            ctx.fill();
+            ctx.strokeStyle = this.stroke;
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            if(this.type === 'bomb') { // نیشانەی X لەسەر بۆمبەکە
+                ctx.fillStyle = "white";
+                ctx.font = "bold 20px Arial";
+                ctx.fillText("X", this.x - 7, this.y + 7);
+            }
+            ctx.restore();
+        }
+    }
+
+    function checkHit(x, y) {
+        if (!gameActive) return;
+        for (let i = bubbles.length - 1; i >= 0; i--) {
+            const b = bubbles[i];
+            const dist = Math.hypot(x - b.x, y - b.y);
+            if (dist < b.radius + 15) {
+                const isPlayer1Area = y < canvas.height / 2;
+                const isPlayer2Area = y > canvas.height / 2;
+
+                if (b.isTop && isPlayer1Area) {
+                    if (b.type === 'bomb') score1 = Math.max(0, score1 - 1);
+                    else score1++;
+                    updateScore();
+                    explode(b.x, b.y, b.color);
+                    bubbles.splice(i, 1);
+                    break;
+                } else if (!b.isTop && isPlayer2Area) {
+                    if (b.type === 'bomb') score2 = Math.max(0, score2 - 1);
+                    else score2++;
+                    updateScore();
+                    explode(b.x, b.y, b.color);
+                    bubbles.splice(i, 1);
+                    break;
+                }
+            }
+        }
+    }
+
+    function updateScore() {
+        document.getElementById("p1-info").innerText = `P1: ${score1}`;
+        document.getElementById("p2-info").innerText = `P2: ${score2}`;
+    }
+
+    function explode(x, y, color) {
+        for (let i = 0; i < 15; i++) particles.push(new Particle(x, y, color));
+    }
+
+    canvas.addEventListener("touchstart", (e) => {
+        e.preventDefault();
+        Array.from(e.changedTouches).forEach(t => checkHit(t.clientX, t.clientY));
+    }, {passive: false});
+
+    canvas.addEventListener("mousedown", (e) => checkHit(e.clientX, e.clientY));
+
+    function animate() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        if (gameActive && Math.random() < 0.06) {
+            const type = Math.random() < 0.2 ? 'bomb' : 'normal'; // ٢٠٪ ئەگەری هەبوونی بۆمب
+            bubbles.push(new Bubble(Math.random() > 0.5, type));
+        }
+
+        bubbles.forEach((b, i) => {
+            b.update(); b.draw();
+            if (b.y < -100 || b.y > canvas.height + 100) bubbles.splice(i, 1);
+        });
+
+        particles.forEach((p, i) => {
+            p.update(); p.draw();
+            if (p.opacity <= 0) particles.splice(i, 1);
+        });
+        requestAnimationFrame(animate);
+    }
+
+    const timer = setInterval(() => {
+        if (timeLeft > 0) {
+            timeLeft--; timerElement.innerText = timeLeft + "s";
+        } else {
+            gameActive = false; clearInterval(timer);
+            const winner = score1 > score2 ? "یاریزانی ١ بردیەوە! 🔥" : score2 > score1 ? "یاریزانی ٢ بردیەوە! ⚡" : "یەکسان بوون! 🤝";
+            alert(`کۆتایی یاری\n${winner}\nScore: ${score1} - ${score2}`);
+            location.reload();
+        }
+    }, 1000);
+
+    animate();
+</script>
+</body>
+</html>
